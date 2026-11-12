@@ -32,7 +32,7 @@
 //        |                |    union       |                |                |
 //        +----------------+----------------+----------------+----------------+
 //        | 12 repeat, all | 13 per-cell    | 14 drop shadow | 15 transforms  |
-//        |    together    |    identity    |                |    [step 2/4]  |
+//        |    together    |    identity    |                |    [step 3/4]  |
 //        |                |                |                |                |
 //        +----------------+----------------+----------------+----------------+
 //
@@ -1358,7 +1358,7 @@ mat2 rotate2d(in float angle) {
 //
 //   1. [done] move: the shape travels around a circle
 //   2. [done] rotate: it also spins around its own centre while travelling
-//   3.        scale: it pulses bigger and smaller
+//   3. [done] scale: it pulses bigger and smaller
 //   4.        order: swap move and rotate, and see what changes
 //
 // * STEP 1 — MOVE
@@ -1401,15 +1401,57 @@ mat2 rotate2d(in float angle) {
 // middle of the panel. Relative to the orbit it is not turning at all; it
 // only looks like it spins because the orbit carries it round. Give the spin
 // its own speed, rotate2d(iTime * 3.0), and it visibly tumbles.
+//
+// * STEP 3 — SCALE
+//
+// sceneField already hides a scale inside shapeScale. This step writes the
+// same idea out by hand, so all three transforms sit in a row:
+//
+//     p    = p / pulse                          SCALE: divide to grow
+//     dist = sceneField(p, shapeScale) * pulse  and multiply the distance back
+//
+// Dividing GROWS the shape for the same reason minus moves it right: you
+// shrink the ruler, not the shape. At pulse 1.3 a point 1.3 out gets
+// measured as 1.0 out, so the edge that used to be at 1.0 is now at 1.3.
+//
+// The multiply on the way out puts the distance back into real pos units.
+// Without it the answer is measured with the shrunken ruler: 1/pulse too
+// small when the shape is big, too large when it is small. Everything
+// that reads dist in pixels then drifts with the pulse:
+//
+//     pulse                       0.7     1.0     1.3
+//     glow width (GLOW_PIXELS 6)  4.2 px  6 px    7.8 px
+//     edge ramp (1 px)            0.7 px  1 px    1.3 px
+//
+// Real, but at a 0.7 .. 1.3 pulse barely visible: a third of a pixel on the
+// edge, and a glow that is only 0.3 bright. That is why it looked the same.
+// Exaggerate to SEE it: try 1.0 + 0.8 * sin(...) (0.2 .. 1.8, and shrink the
+// orbit to 0.1 so it fits). Without the multiply the big phase gets a fat,
+// mushy glow and the small phase a thin, harsh one. With it both stay 6 px.
+// The rule: whenever you divide the coordinates, multiply the distance back.
+//
+// Order, part one: scale and rotate can swap freely. Both work around (0,0),
+// and turning a circle-shaped zoom changes nothing, so either order gives
+// the same picture. Seeing no change there was the right answer.
+//
+// Order, part two: scale BEFORE the move is different. Then the divide also
+// shrinks the ruler that center is measured with, so the orbit itself
+// breathes in and out (radius 0.4 * pulse) along with the shape. Step 4
+// makes this its whole subject, with rotate.
+//
+// Fit: at the peak the design reaches 0.4 * 1.3 = 0.52 from its centre, plus
+// the 0.4 orbit: 0.92, still inside the short side's 1.0.
 vec3 panelTransforms(in vec2 tileUv, in vec2 tilePixel) {
   vec2  pos        = panelPos(tileUv, tilePixel);
   float onePixel   = panelOnePixel(tilePixel);
 
   float shapeScale = fitToCell(2.0) * 0.5;                  // half size, to leave room to travel
   vec2  center     = vec2(cos(iTime), sin(iTime)) * 0.4;    // a point going round a circle
+  float pulse      = 1.0 + 0.3 * sin(iTime * 2.0);          // size: 0.7 .. 1.3
   vec2  p          = pos - center;                          // 1. MOVE: (0,0) is now the shape's centre
         p          = rotate2d(iTime) * p;                   // 2. ROTATE: turn around that centre
-  float dist       = sceneField(p, shapeScale);
+        p          = p / pulse;                             // 3. SCALE: divide the ruler to grow the shape
+  float dist       = sceneField(p, shapeScale) * pulse;     //    and multiply the distance back to pos units
 
   vec3 color = bgColor;
   color += glowFrom(dist, onePixel) * outlineColor * GLOW_INTENSITY;   // light first
