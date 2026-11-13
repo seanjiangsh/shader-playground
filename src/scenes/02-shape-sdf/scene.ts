@@ -6,7 +6,7 @@ const scene: ShaderScene = {
   title: 'SDF shapes',
   level: 2,
   blurb:
-    'A 4x4 gallery, one panel per exercise: the distance field, anti-aliased masks, contours, boolean operators, smooth union, outline, glow and repetition, with per-cell identity, drop shadow and transforms still to come.',
+    'A 4x4 gallery, one panel per exercise: the distance field, anti-aliased masks, contours, boolean operators, smooth union, outline, glow and repetition, then per-cell identity, a drop shadow, and transforms (move, rotate, scale, and why their order matters).',
   fragment,
 };
 

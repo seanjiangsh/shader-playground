@@ -32,7 +32,7 @@
 //        |                |    union       |                |                |
 //        +----------------+----------------+----------------+----------------+
 //        | 12 repeat, all | 13 per-cell    | 14 drop shadow | 15 transforms  |
-//        |    together    |    identity    |                |    [step 3/4]  |
+//        |    together    |    identity    |                |                |
 //        |                |                |                |                |
 //        +----------------+----------------+----------------+----------------+
 //
@@ -1350,7 +1350,7 @@ mat2 rotate2d(in float angle) {
               sin(angle),  cos(angle));
 }
 
-// * PANEL 15 — TRANSFORMS (The Book of Shaders, chapter 8).  [in progress]
+// * PANEL 15 — TRANSFORMS (The Book of Shaders, chapter 8).
 //
 // Moving, rotating and scaling SPACE before a shape is drawn. Panel 13
 // already rotated each cell; this panel takes the three moves one at a
@@ -1359,7 +1359,7 @@ mat2 rotate2d(in float angle) {
 //   1. [done] move: the shape travels around a circle
 //   2. [done] rotate: it also spins around its own centre while travelling
 //   3. [done] scale: it pulses bigger and smaller
-//   4.        order: swap move and rotate, and see what changes
+//   4. [done] order: swap move and rotate, and see what changes
 //
 // * STEP 1 — MOVE
 //
@@ -1441,15 +1441,56 @@ mat2 rotate2d(in float angle) {
 //
 // Fit: at the peak the design reaches 0.4 * 1.3 = 0.52 from its centre, plus
 // the 0.4 orbit: 0.92, still inside the short side's 1.0.
+//
+// * STEP 4 — ORDER MATTERS
+//
+// rotate2d always turns around (0,0). So the question is never just "rotate
+// or not", it is "where is (0,0) at the moment you rotate".
+//
+// Parked at center = (0.4, 0), the two orders give two different pictures:
+//
+//   move, then rotate      p = pos - center; p = rotate2d(t) * p
+//                          (0,0) is the SHAPE's centre when it turns, so
+//                          it spins in place, parked on the right
+//   rotate, then move      p = rotate2d(t) * pos; p = p - center
+//                          (0,0) is the PANEL's centre when it turns, so
+//                          the whole panel turns, carrying the shape round
+//                          the middle: it orbits
+//
+// And the rotate-first picture looked exactly like step 2's, the moving
+// centre plus its own spin. It IS the same picture. One rotation around the
+// panel's middle moves the shape round a circle AND turns it by the same
+// angle, which is precisely "orbit and spin at the same speed": the tidal
+// lock. Step 2 built that out of two moving parts; rotate-then-move gets it
+// from one. That is why the code below keeps the parked centre: the
+// rotation now does the orbiting.
+//
+// The optional experiment, the orbiting centre WITH rotate first: the centre
+// is already going round at angle t, and then the whole panel is turned by
+// t on top, so the shape ends up at angle 2t. It orbits TWICE as fast while
+// still only spinning at 1x, so it is no longer locked: it slowly rolls
+// over as it goes. Two rotations stacked add their angles.
+//
+// The general rule, for every engine you will meet: the transforms you
+// write on the coordinates happen to the shape in REVERSE order. Here the
+// code says rotate, then move, and the shape is moved out to (0.4, 0) first
+// and then swung round the middle. Three.js and Pixi hide this behind
+// position / rotation / scale properties applied in a fixed order (scale,
+// then rotate, then move, for the object), which is the move-first, spin-in-
+// place version; to orbit something there, you put it inside a parent and
+// rotate the parent.
 vec3 panelTransforms(in vec2 tileUv, in vec2 tilePixel) {
   vec2  pos        = panelPos(tileUv, tilePixel);
   float onePixel   = panelOnePixel(tilePixel);
 
   float shapeScale = fitToCell(2.0) * 0.5;                  // half size, to leave room to travel
-  vec2  center     = vec2(cos(iTime), sin(iTime)) * 0.4;    // a point going round a circle
+  vec2  center     = vec2(0.4, 0.0);                        // parked: the rotation does the orbiting now
   float pulse      = 1.0 + 0.3 * sin(iTime * 2.0);          // size: 0.7 .. 1.3
-  vec2  p          = pos - center;                          // 1. MOVE: (0,0) is now the shape's centre
-        p          = rotate2d(iTime) * p;                   // 2. ROTATE: turn around that centre
+  vec2  p          = rotate2d(iTime) * pos;                 // 1. ROTATE the whole panel round its middle
+        p          = p - center;                            // 2. MOVE: (0,0) is now the shape's centre
+  // Steps 1 to 3 (spin in place on an orbiting centre) used these instead:
+  //   vec2 center = vec2(cos(iTime), sin(iTime)) * 0.4;
+  //   p = pos - center;  p = rotate2d(iTime) * p;
         p          = p / pulse;                             // 3. SCALE: divide the ruler to grow the shape
   float dist       = sceneField(p, shapeScale) * pulse;     //    and multiply the distance back to pos units
 
