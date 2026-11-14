@@ -1,0 +1,436 @@
+// * LEVEL 2.1 — MORE SDF SHAPES. A gallery: one panel per shape or trick.
+//
+// Level 2 built the machinery: a distance field, coverage for the edge, a
+// glow, booleans, repetition, transforms. It only ever drew two shapes, a
+// circle and a box. This level keeps all of that and asks the next question:
+// how do you get a distance for ANY shape?
+//
+// Most of the answers are one of three moves, and the rows follow them:
+//
+//   row 1  change a distance you already have (round it, hollow it), or
+//          build a new one from a line or a plane
+//   row 2  fold space before measuring: mirrors, angles, polar repeats
+//   row 3  exact shapes from Inigo Quilez's list, read line by line
+//   row 4  when a field is NOT a true distance, and putting shapes to use
+//
+// Reference for row 3 and beyond: iquilezles.org/articles/distfunctions2d
+// (every 2D SDF there comes with a live demo). The Book of Shaders chapter 7
+// covers rows 1 and 2 more gently.
+//
+// * HOW THIS FILE IS ORGANISED
+//
+//        +----------------+----------------+----------------+----------------+
+//        | 0  rounded box | 1  ring and    | 2  segment and | 3  half-plane  |
+//        |    [your turn] |    onion       |    capsule     |                |
+//        +----------------+----------------+----------------+----------------+
+//        | 4  mirror fold | 5  polygon     | 6  flower      | 7  polar       |
+//        |                |    (polar)     |    (polar)     |    repeat      |
+//        +----------------+----------------+----------------+----------------+
+//        | 8  triangle    | 9  pie         | 10 heart       | 11 elongate    |
+//        +----------------+----------------+----------------+----------------+
+//        | 12 a fake      | 13 an icon     | 14 shape zoo   | 15 morph tour  |
+//        |    distance    |    from parts  |    (per cell)  |                |
+//        +----------------+----------------+----------------+----------------+
+//
+// Every panel starts empty (todoColor) and has its own comment right above
+// its function: what it is about, the one new idea, and a question to
+// predict before you run it. Hints with the actual code come one step at a
+// time, like level 2's panels 13 to 15.
+//
+// The shared machinery is copied from level 2, trimmed to what every panel
+// needs. Level 2's comments explain each piece in full; here they are short.
+//
+//    sdCircle / sdBox             the two shapes you already know
+//    panelPos / panelOnePixel     where am I in this panel, how big is a pixel
+//    coverage / glowFrom          the edge mask and the glow
+//    paintShape / paintField      the two standard looks (see below)
+//    finishPanel                  the border, last, same as every level
+//
+// Two looks, so each panel can choose:
+//
+//   paintShape(dist, onePixel)    the finished look: fill and glow, as in
+//                                 level 2's panel 11
+//   paintField(dist, onePixel)    the X-RAY: inside tinted, contour rings
+//                                 every 1/CONTOUR_FREQ, and the edge drawn
+//                                 as a line. Evenly spaced rings mean a true
+//                                 distance; bunched or stretched rings mean
+//                                 it is not (panels 6 and 12 are about that)
+//
+// Bring hash21, rotate2d or repeatDomain over from level 2 when a panel
+// first needs them (panels 7 and 14); copying a helper the moment it earns
+// its place is part of the exercise.
+
+// * PALETTE
+vec3 shapeColor   = vec3(0.0, 0.0, 0.0);
+vec3 bgColor      = vec3(0.05, 0.04, 0.35);
+vec3 insideColor  = vec3(0.55, 0.30, 0.12);   // paintField only: the inside, so the sign is visible
+vec3 outlineColor = vec3(1.0, 1.0, 1.0);
+vec3 borderColor  = vec3(0.35, 0.42, 0.62);   // the panel separator, same as every level
+vec3 todoColor    = vec3(0.11, 0.10, 0.16);   // an empty panel waiting for its exercise
+
+// * TUNING — the space of each constant is in its comment, as in level 2:
+//
+//   screen pixels   measured in onePixel, independent of zoom
+//   pos units       -1..1 across the short axis of a PANEL
+const float PI             = 3.14159265;
+const float TWO_PI         = 6.28318531;
+const float PANELS_ACROSS  = 4.0;              // count
+const float PANELS_DOWN    = 4.0;              // count
+const float BORDER_PIXELS  = 1.0;              // screen pixels: the panel separator
+const float OUTLINE_PIXELS = 1.0;              // screen pixels (half the line width), paintField's edge
+const float GLOW_PIXELS    = 6.0;              // screen pixels
+const float GLOW_INTENSITY = 0.3;              // brightness, unitless
+const float CONTOUR_FREQ   = 10.0;             // rings per pos unit
+const float CONTOUR_AMOUNT = 0.25;             // brightness, unitless
+
+// * THE TWO SHAPES FROM LEVEL 2. Level 2's sdBox comment walks through the
+// fold, the overshoot, and the inside and outside halves.
+float sdCircle(in vec2 pos, in float radius) {
+  return length(pos) - radius;
+}
+float sdBox(in vec2 pos, in vec2 halfSize) {
+  vec2 overshoot = abs(pos) - halfSize;
+  return length(max(overshoot, 0.0)) + min(max(overshoot.x, overshoot.y), 0.0);
+}
+
+// * WHERE AM I, AND HOW BIG IS A PIXEL. pos runs -1..1 across the panel's
+// short side with y up; onePixel is one screen pixel in those units.
+vec2 panelPos(in vec2 tileUv, in vec2 tilePixel) {
+  vec2 panelSize = 1.0 / tilePixel;                        // the panel, in screen pixels
+  return (2.0 * tileUv - 1.0) * panelSize / min(panelSize.x, panelSize.y);
+}
+float panelOnePixel(in vec2 tilePixel) {
+  vec2 panelSize = 1.0 / tilePixel;
+  return 2.0 / min(panelSize.x, panelSize.y);
+}
+
+// * EDGE AND GLOW. coverage is 0 inside, 1 outside, one pixel of ramp;
+// glowFrom is 1 at the edge and fades by a third every GLOW_PIXELS outside.
+float coverage(in float dist, in float onePixel) {
+  return clamp(0.5 + dist / onePixel, 0.0, 1.0);
+}
+float glowFrom(in float dist, in float onePixel) {
+  float falloff = 1.0 / (GLOW_PIXELS * onePixel);
+  return exp(-falloff * max(dist, 0.0));
+}
+
+// * THE TWO LOOKS. Both take a distance in pos units and nothing else, so
+// any shape this level builds can be shown either way by swapping one call.
+vec3 paintShape(in float dist, in float onePixel) {
+  vec3 color = bgColor;
+  color += glowFrom(dist, onePixel) * outlineColor * GLOW_INTENSITY;   // light first
+  color  = mix(shapeColor, color, coverage(dist, onePixel));           // fill covers it
+  return color;
+}
+vec3 paintField(in float dist, in float onePixel) {
+  vec3 color = mix(insideColor, bgColor, step(0.0, dist));             // which side of the edge
+  float rings = 0.5 + 0.5 * cos(dist * CONTOUR_FREQ * TWO_PI);         // 1 on each ring, 0 between
+  color *= 1.0 - CONTOUR_AMOUNT * rings;                               // rings darken a little
+  float edgeLine = coverage(abs(dist) - OUTLINE_PIXELS * onePixel, onePixel);
+  return mix(outlineColor, color, edgeLine);                           // the edge, on top
+}
+
+// * BORDER, the same as levels 1.1, 1.2 and 2.
+float panelBorder(in vec2 tileUv, in vec2 tilePixel) {
+  vec2 toEdge = min(tileUv, 1.0 - tileUv) / tilePixel;   // in screen pixels
+  float dist = min(toEdge.x, toEdge.y) - BORDER_PIXELS;
+  return 1.0 - clamp(0.5 + dist, 0.0, 1.0);
+}
+vec3 finishPanel(in vec3 color, in vec2 tileUv, in vec2 tilePixel) {
+  return mix(color, borderColor, panelBorder(tileUv, tilePixel));
+}
+vec3 todoPanel(in vec2 tileUv, in vec2 tilePixel) {
+  return finishPanel(todoColor, tileUv, tilePixel);
+}
+
+// ===========================================================================
+// ROW 1 — CHANGE A DISTANCE YOU HAVE, OR BUILD ONE FROM A LINE OR A PLANE
+// ===========================================================================
+
+// * PANEL 0 — ROUNDED BOX.  [your turn]
+//
+// The idea: subtracting a number from ANY distance grows the shape by that
+// much, and growing a shape rounds its corners, because every point of the
+// new edge is the same distance from the old one. A box grown by r has
+// corners of radius r.
+//
+// The catch: it also gets bigger by r on every side. So shrink the box
+// first, then grow it back: sdBox(pos, halfSize - r) - r keeps the same
+// outer size with rounded corners.
+//
+// Show it with paintField first, then paintShape.
+//
+// Predict: with r as big as the box's shorter half-size, what shape is it?
+vec3 panelRoundedBox(in vec2 tileUv, in vec2 tilePixel) {
+  return todoPanel(tileUv, tilePixel);
+}
+
+// * PANEL 1 — RING AND ONION.
+//
+// The idea: abs(dist) - thickness turns any filled shape into a hollow
+// shell of that thickness, centred on the old edge. (Level 2's outline used
+// exactly this; here it becomes a shape of its own.) Do it to a circle and
+// you get a ring. Do it again to the ring and you get two rings: an onion.
+//
+// Predict: abs() of the ring's distance, minus a thickness. How many edges
+// does the result have, and why?
+vec3 panelRingOnion(in vec2 tileUv, in vec2 tilePixel) {
+  return todoPanel(tileUv, tilePixel);
+}
+
+// * PANEL 2 — SEGMENT AND CAPSULE.
+//
+// The idea: the distance to a line SEGMENT from a to b. Find the nearest
+// point on it, using dot() to project onto the line and clamp() to stop at
+// the two ends, then measure to that point. Subtract a radius and the line
+// becomes a capsule (a pill), panel 0's trick again.
+//
+// New tool: dot(). It measures how far one vector goes along another.
+//
+// Predict: the clamp stops the nearest point at the ends. Without it, what
+// would the shape be?
+vec3 panelSegment(in vec2 tileUv, in vec2 tilePixel) {
+  return todoPanel(tileUv, tilePixel);
+}
+
+// * PANEL 3 — HALF-PLANE.
+//
+// The idea: the simplest SDF there is. dot(pos, normal) - offset is the
+// distance to a straight, endless edge; normal is a length-1 vec2 that
+// points to the outside. Everything on one side is inside.
+//
+// Then cut with it: max() with level 2's circle (intersection) slices the
+// circle along that line. Turn the normal over time and the cut sweeps.
+//
+// Predict: what happens if normal is NOT length 1, say twice as long?
+// (Look at the contour rings.)
+vec3 panelHalfPlane(in vec2 tileUv, in vec2 tilePixel) {
+  return todoPanel(tileUv, tilePixel);
+}
+
+// ===========================================================================
+// ROW 2 — FOLD SPACE BEFORE MEASURING
+// ===========================================================================
+
+// * PANEL 4 — MIRROR FOLD.
+//
+// The idea: pos.x = abs(pos.x) folds the left half of the panel onto the
+// right. Draw ONE shape on the right and you get its mirror image on the
+// left for free. sdBox already does this inside itself; this panel does it
+// by hand, on purpose.
+//
+// Fold y as well and one shape becomes four.
+//
+// Predict: a circle placed exactly ON the fold line (x = 0). What does the
+// fold do to it?
+vec3 panelMirrorFold(in vec2 tileUv, in vec2 tilePixel) {
+  return todoPanel(tileUv, tilePixel);
+}
+
+// * PANEL 5 — REGULAR POLYGON, THE POLAR WAY (Book of Shaders chapter 7).
+//
+// The idea: turn pos into an angle and a radius (atan and length, as in
+// level 1.2's colour wheel). Split the full turn into N equal slices, find
+// which slice this pixel is in, and measure against that slice's flat edge.
+// One formula, any number of sides.
+//
+// Show it with paintField: inside it behaves like a distance, but outside the
+// corners the rings come out pointed instead of round, which is the giveaway
+// that it is only close to a distance there.
+//
+// Predict: N = 3, 4, 6, then 50. What does 50 look like?
+vec3 panelPolygon(in vec2 tileUv, in vec2 tilePixel) {
+  return todoPanel(tileUv, tilePixel);
+}
+
+// * PANEL 6 — FLOWER, RADIUS AS A FUNCTION OF ANGLE.
+//
+// The idea: a circle is "length(pos) - radius" with one radius. Let the
+// radius depend on the angle instead, radius = base + amount * cos(angle * N),
+// and the edge wobbles in and out N times: petals, gears, stars, all from
+// level 1.1's shaping functions.
+//
+// This is NOT a true distance, and paintField shows it: the rings bunch up
+// at the tips and spread in the dips. Good enough for a fill, not for a
+// wide glow.
+//
+// Predict: swap cos for abs(cos) or a fract-based sawtooth from level 1.1.
+// What happens to the petals?
+vec3 panelFlower(in vec2 tileUv, in vec2 tilePixel) {
+  return todoPanel(tileUv, tilePixel);
+}
+
+// * PANEL 7 — POLAR REPEAT.
+//
+// The idea: level 2's repeatDomain, but around a circle instead of along a
+// grid. Fold the ANGLE into one slice with mod, rebuild pos from it, and
+// draw a single small shape in that slice: it appears N times around the
+// middle, like clock ticks or flower petals that are real circles.
+//
+// Bring rotate2d over from level 2 if you want the whole ring to turn.
+//
+// Predict: the shape in each copy, does it face outward, or all face the
+// same way like panel 15's Ferris wheel car?
+vec3 panelPolarRepeat(in vec2 tileUv, in vec2 tilePixel) {
+  return todoPanel(tileUv, tilePixel);
+}
+
+// ===========================================================================
+// ROW 3 — EXACT SHAPES, READ LINE BY LINE
+// ===========================================================================
+
+// * PANEL 8 — EQUILATERAL TRIANGLE (iq: sdEquilateralTriangle).
+//
+// The idea: the polygon from panel 5 again, but exact everywhere, including
+// round rings outside the corners. It works by folding: a mirror fold
+// (panel 4), then a fold across a slanted line, until every pixel is
+// measuring against the SAME one edge, then panel 2's clamp to stop at the
+// corner.
+//
+// We will read iq's six lines one at a time.
+//
+// Predict: compare its rings with panel 5's N = 3 outside the corners.
+vec3 panelTriangle(in vec2 tileUv, in vec2 tilePixel) {
+  return todoPanel(tileUv, tilePixel);
+}
+
+// * PANEL 9 — PIE (iq: sdPie).
+//
+// The idea: a circle cut to an angle, like a pie chart slice or a Pac-Man.
+// A mirror fold, the circle's distance, panel 2's segment for the straight
+// edge, and max() to keep the side that is inside both.
+//
+// Animate the opening angle and it chomps.
+//
+// Predict: at an opening of half a turn, what is the shape?
+vec3 panelPie(in vec2 tileUv, in vec2 tilePixel) {
+  return todoPanel(tileUv, tilePixel);
+}
+
+// * PANEL 10 — HEART (iq: sdHeart).
+//
+// The idea: a mirror fold, then two cases. The top lobes are a circle; the
+// pointed bottom is the distance to a segment. An if picks which one this
+// pixel is nearer to. Many "complicated" exact shapes are just this: a fold,
+// and a few known pieces.
+//
+// Make it beat with level 2's pulse (divide pos, multiply the distance back).
+//
+// Predict: which line of the formula would you change to make the lobes
+// rounder?
+vec3 panelHeart(in vec2 tileUv, in vec2 tilePixel) {
+  return todoPanel(tileUv, tilePixel);
+}
+
+// * PANEL 11 — ELONGATE.
+//
+// The idea: pos - clamp(pos, -h, h) stretches ANY shape by cutting it open
+// in the middle and inserting a straight section, without distorting the
+// ends. A circle becomes a capsule or a rounded rectangle, and the field
+// stays a true distance, unlike stretching by dividing pos (panel 12).
+//
+// Predict: elongate a circle by h = (0.3, 0.0), then by (0.3, 0.2). What
+// are the two shapes, and do you already know another way to draw them?
+vec3 panelElongate(in vec2 tileUv, in vec2 tilePixel) {
+  return todoPanel(tileUv, tilePixel);
+}
+
+// ===========================================================================
+// ROW 4 — WHEN IT IS NOT A DISTANCE, AND PUTTING SHAPES TO USE
+// ===========================================================================
+
+// * PANEL 12 — A FAKE DISTANCE.
+//
+// The idea: the obvious ellipse, a circle with pos divided by a different
+// amount on x and y, LOOKS right as a fill. But it is not a distance: there
+// is no single number to multiply back (level 2's scale rule needs one), so
+// the rings bunch up on one axis and spread on the other, and an outline
+// drawn from it comes out thick and thin.
+//
+// Show the problem with paintField and an outline, then the usual cheap
+// fix: multiply back by the SMALLER of the two scales. It is not exact, but
+// it never overestimates, which is what glows and outlines need.
+//
+// Predict: is the fake distance too big or too small along the long axis?
+vec3 panelFakeDistance(in vec2 tileUv, in vec2 tilePixel) {
+  return todoPanel(tileUv, tilePixel);
+}
+
+// * PANEL 13 — AN ICON FROM PARTS.
+//
+// The idea: no new maths. Build a small icon (a key, a house, a padlock)
+// from this level's shapes with level 2's booleans: union with min, cut
+// with max(a, -b), round and hollow with row 1's tricks. Drawn with
+// paintShape, so the glow wraps the whole icon as one shape.
+//
+// Predict before building: which shapes, and which booleans, in what order?
+// Sketch it on paper first.
+vec3 panelIcon(in vec2 tileUv, in vec2 tilePixel) {
+  return todoPanel(tileUv, tilePixel);
+}
+
+// * PANEL 14 — SHAPE ZOO.
+//
+// The idea: level 2's panel 13 again (repeat, cellId, hash21), but each
+// cell picks WHICH shape to draw from its random number, so the panel shows
+// this level's shapes side by side, each turning at its own tilt.
+//
+// New tool: choosing between functions with if, from a number. GLSL ES 1.00
+// has no arrays of functions, so it is a short chain of ifs.
+//
+// Predict: why does every cell still fit, even though the shapes all have
+// different sizes? (Or does it?)
+vec3 panelShapeZoo(in vec2 tileUv, in vec2 tilePixel) {
+  return todoPanel(tileUv, tilePixel);
+}
+
+// * PANEL 15 — MORPH TOUR.
+//
+// The idea: level 2's morph (mix of two distances), chained. Every few
+// seconds blend from one shape to the next: circle, rounded box, triangle,
+// heart, and back. Use level 1.1's shaping functions for the timing so it
+// eases in and out instead of sliding at constant speed.
+//
+// Predict: halfway between a circle and a triangle, is the mixed shape a
+// true distance? Check with paintField.
+vec3 panelMorphTour(in vec2 tileUv, in vec2 tilePixel) {
+  return todoPanel(tileUv, tilePixel);
+}
+
+// * DISPATCH — panel index in, colour out.
+vec3 drawPanel(in int index, in vec2 tileUv, in vec2 tilePixel) {
+  if (index == 0)  return panelRoundedBox(tileUv, tilePixel);
+  if (index == 1)  return panelRingOnion(tileUv, tilePixel);
+  if (index == 2)  return panelSegment(tileUv, tilePixel);
+  if (index == 3)  return panelHalfPlane(tileUv, tilePixel);
+  if (index == 4)  return panelMirrorFold(tileUv, tilePixel);
+  if (index == 5)  return panelPolygon(tileUv, tilePixel);
+  if (index == 6)  return panelFlower(tileUv, tilePixel);
+  if (index == 7)  return panelPolarRepeat(tileUv, tilePixel);
+  if (index == 8)  return panelTriangle(tileUv, tilePixel);
+  if (index == 9)  return panelPie(tileUv, tilePixel);
+  if (index == 10) return panelHeart(tileUv, tilePixel);
+  if (index == 11) return panelElongate(tileUv, tilePixel);
+  if (index == 12) return panelFakeDistance(tileUv, tilePixel);
+  if (index == 13) return panelIcon(tileUv, tilePixel);
+  if (index == 14) return panelShapeZoo(tileUv, tilePixel);
+  return panelMorphTour(tileUv, tilePixel);
+}
+
+// * THE GRID — the same as levels 1.1, 1.2 and 2.
+void mainImage(out vec4 fragColor, in vec2 fragCoord) {
+  vec2 uv        = fragCoord / iResolution.xy;          // 0..1 across the window
+  vec2 grid      = vec2(PANELS_ACROSS, PANELS_DOWN);
+  vec2 cell      = uv * grid;
+  vec2 tileId    = floor(cell);                         // which panel
+  vec2 tileUv    = fract(cell);                         // where inside it, 0..1
+  vec2 tilePixel = grid / iResolution.xy;               // one screen pixel, in panel units
+
+  // Reading order, 0 top-left: GL's y points up, so the row is flipped.
+  int index = int(tileId.x) + int((PANELS_DOWN - 1.0) - tileId.y) * int(PANELS_ACROSS);
+
+  fragColor = vec4(drawPanel(index, tileUv, tilePixel), 1.0);
+}
+
+// STUCK? `pnpm test:shaders` will tell you about syntax and type errors without
+// you having to hunt for a blank screen in the browser.
