@@ -21,7 +21,7 @@
 //
 //        +----------------+----------------+----------------+----------------+
 //        | 0  rounded box | 1  ring and    | 2  segment and | 3  half-plane  |
-//        |    [your turn] |    onion       |    capsule     |                |
+//        |    [step 1/2]  |    onion       |    capsule     |                |
 //        +----------------+----------------+----------------+----------------+
 //        | 4  mirror fold | 5  polygon     | 6  flower      | 7  polar       |
 //        |                |    (polar)     |    (polar)     |    repeat      |
@@ -147,7 +147,10 @@ vec3 todoPanel(in vec2 tileUv, in vec2 tilePixel) {
 // ROW 1 — CHANGE A DISTANCE YOU HAVE, OR BUILD ONE FROM A LINE OR A PLANE
 // ===========================================================================
 
-// * PANEL 0 — ROUNDED BOX.  [your turn]
+// * PANEL 0 — ROUNDED BOX.  [in progress]
+//
+//   1. [done] a plain box, seen through paintField
+//   2.        shrink it, then grow it back rounded
 //
 // The idea: subtracting a number from ANY distance grows the shape by that
 // much, and growing a shape rounds its corners, because every point of the
@@ -161,8 +164,66 @@ vec3 todoPanel(in vec2 tileUv, in vec2 tilePixel) {
 // Show it with paintField first, then paintShape.
 //
 // Predict: with r as big as the box's shorter half-size, what shape is it?
+//
+// * STEP 1 — WHY THE OUTSIDE RINGS ARE ALREADY ROUND
+//
+// A ring is "every point this far from the box". Outside a FACE, the nearest
+// part of the box is a point straight across on that face, so the ring runs
+// parallel to it: a straight line. Outside a CORNER, the nearest part of the
+// box is the corner point itself, and "everything this far from one point"
+// is a circle. So each ring is four straight pieces joined by four quarter
+// circles around the corners:
+//
+//         ,---------------------,      a ring at distance d
+//        /  +-----------------+  \     straight beside each face,
+//       |   |                 |   |    a quarter circle of radius d
+//       |   |       box       |   |    round each corner
+//       |   |                 |   |
+//        \  +-----------------+  /
+//         '---------------------'
+//
+// In sdBox that is the outside half, length(max(overshoot, 0.0)). Past one
+// face only one component survives and length is just that number; past a
+// corner both survive and length gives the straight-line distance to the
+// corner point.
+//
+// INSIDE, the rings stay square, with sharp corners and a diagonal crease
+// running into each corner. In there the nearest edge is whichever face is
+// closer, max() picks it, and switching from one face to the other happens
+// exactly on the diagonal.
+//
+// That outside ring at distance r IS a rounded box: the box grown by r,
+// corners of radius r. Step 2 just draws that ring as the edge.
+//
+// * SIZES: halfSize IS HALF
+//
+// sdBox takes a HALF-size, the distance from the centre to each face. With
+// vec2(0.8, 0.4) the box runs from -0.8 to 0.8 across, so its full width is
+// 2 * 0.8 = 1.6 pos units, and its height is 0.8. In screen pixels that is
+// 1.6 / onePixel.
+//
+// How wide is the panel itself, in pos units? pos runs -1..1 along the
+// panel's SHORT side, and further along the long side, in proportion. The
+// quick way to ask is panelPos of the far corner:
+//
+//     vec2 panelHalf = panelPos(vec2(1.0), tilePixel);   // the top-right corner
+//
+// On a landscape window the panels are landscape too, so panelHalf is about
+// (1.78, 1.0) at 16:9. A box with halfSize = panelHalf fills the panel edge
+// to edge; 0.8 across fills 0.8 / 1.78, a bit under half of it.
+//
+// The code uses panelHalf * 0.6: 60% of the panel in BOTH directions, so a
+// border of 20% of the panel shows on every side (0.6 of the half-size is
+// 60% of the full size, centred). The box copies the panel's proportions:
+// about 1.07 by 0.6 at 16:9, and on a tall phone screen it turns into a
+// TALL box. That is the trade against a fixed size like vec2(0.8, 0.4),
+// which keeps its shape but may not fit.
 vec3 panelRoundedBox(in vec2 tileUv, in vec2 tilePixel) {
-  return todoPanel(tileUv, tilePixel);
+  vec2  pos       = panelPos(tileUv, tilePixel);
+  vec2  panelHalf = panelPos(vec2(1.0), tilePixel);    // the top-right corner: the panel's half-size
+  float onePixel  = panelOnePixel(tilePixel);
+  float dist      = sdBox(pos, panelHalf * 0.6);       // 60% of the panel each way, so the box takes the panel's shape
+  return finishPanel(paintField(dist, onePixel), tileUv, tilePixel);
 }
 
 // * PANEL 1 — RING AND ONION.
