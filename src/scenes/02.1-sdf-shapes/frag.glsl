@@ -21,7 +21,7 @@
 //
 //        +----------------+----------------+----------------+----------------+
 //        | 0  rounded box | 1  ring and    | 2  segment and | 3  half-plane  |
-//        |    [step 1/2]  |    onion       |    capsule     |                |
+//        |                |    onion       |    capsule     |                |
 //        +----------------+----------------+----------------+----------------+
 //        | 4  mirror fold | 5  polygon     | 6  flower      | 7  polar       |
 //        |                |    (polar)     |    (polar)     |    repeat      |
@@ -147,10 +147,10 @@ vec3 todoPanel(in vec2 tileUv, in vec2 tilePixel) {
 // ROW 1 — CHANGE A DISTANCE YOU HAVE, OR BUILD ONE FROM A LINE OR A PLANE
 // ===========================================================================
 
-// * PANEL 0 — ROUNDED BOX.  [in progress]
+// * PANEL 0 — ROUNDED BOX.
 //
 //   1. [done] a plain box, seen through paintField
-//   2.        shrink it, then grow it back rounded
+//   2. [done] shrink it, then grow it back rounded
 //
 // The idea: subtracting a number from ANY distance grows the shape by that
 // much, and growing a shape rounds its corners, because every point of the
@@ -218,11 +218,53 @@ vec3 todoPanel(in vec2 tileUv, in vec2 tilePixel) {
 // about 1.07 by 0.6 at 16:9, and on a tall phone screen it turns into a
 // TALL box. That is the trade against a fixed size like vec2(0.8, 0.4),
 // which keeps its shape but may not fit.
+//
+// * STEP 2 — HOW SUBTRACTING ROUNDS THE CORNERS
+//
+// "dist - radius" changes every pixel's answer by the same amount, so the
+// place where the answer is 0, the edge, moves to where the OLD answer was
+// radius. That is step 1's ring at distance radius, and that ring already
+// has round corners. Subtracting does not bend anything; it just picks a
+// different ring to be the edge.
+//
+// Three pixels near the top-right corner of the SHRUNK box, radius 0.2:
+//
+//   pixel                          old dist   new dist (old - 0.2)
+//   0.2 straight out from a face   0.20       0.00    on the new edge
+//   0.2 out, diagonally from the   0.20       0.00    on the new edge too
+//     corner point
+//   (0.2, 0.2) past the corner,    0.28       0.08    OUTSIDE: the square
+//     where a square grow would                         corner is cut off
+//     put the new corner
+//
+// The first two are on the edge, the third is not, so the new edge runs
+// round the corner on a circle of radius 0.2 instead of out to a point.
+//
+// Growing also makes the box bigger by radius on every side, which is why
+// the box is SHRUNK by the same radius first, inside sdBox. Shrink, then
+// grow: the flat faces end up where they started and only the corners
+// change.
+//
+// The two predictions:
+//
+//   only the outside "- radius"   the box grows by radius all round:
+//                                 rounded, but too big
+//   radius = 0.6, the box's       the short sides become half circles:
+//     shorter half-size           a pill (a stadium). Panel 2's capsule
+//                                 is the same shape, built another way
+//
+// Keep radius at or below the smaller half-size. Past it, the shrunk box
+// gets a NEGATIVE half-size on that axis, and sdBox was never written for
+// that: the shape stops growing round and starts doing odd things.
+//
+// Swap paintField for paintShape to see it as a finished shape; the rings
+// were only there to show why it works.
 vec3 panelRoundedBox(in vec2 tileUv, in vec2 tilePixel) {
   vec2  pos       = panelPos(tileUv, tilePixel);
   vec2  panelHalf = panelPos(vec2(1.0), tilePixel);    // the top-right corner: the panel's half-size
   float onePixel  = panelOnePixel(tilePixel);
-  float dist      = sdBox(pos, panelHalf * 0.6);       // 60% of the panel each way, so the box takes the panel's shape
+  float radius    = 0.2;                               // corner radius, pos units
+  float dist      = sdBox(pos, panelHalf * 0.6 - radius) - radius;   // shrink by radius, then grow back round
   return finishPanel(paintField(dist, onePixel), tileUv, tilePixel);
 }
 
