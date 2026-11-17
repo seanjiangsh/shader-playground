@@ -21,7 +21,7 @@
 //
 //        +----------------+----------------+----------------+----------------+
 //        | 0  rounded box | 1  ring and    | 2  segment and | 3  half-plane  |
-//        |                |    onion       |    capsule     |                |
+//        |                |    onion [1/2] |    capsule     |                |
 //        +----------------+----------------+----------------+----------------+
 //        | 4  mirror fold | 5  polygon     | 6  flower      | 7  polar       |
 //        |                |    (polar)     |    (polar)     |    repeat      |
@@ -268,7 +268,10 @@ vec3 panelRoundedBox(in vec2 tileUv, in vec2 tilePixel) {
   return finishPanel(paintField(dist, onePixel), tileUv, tilePixel);
 }
 
-// * PANEL 1 — RING AND ONION.
+// * PANEL 1 — RING AND ONION.  [in progress]
+//
+//   1. [done] a ring: abs() of a circle's distance, minus a thickness
+//   2.        an onion: the same move again, on the ring
 //
 // The idea: abs(dist) - thickness turns any filled shape into a hollow
 // shell of that thickness, centred on the old edge. (Level 2's outline used
@@ -277,8 +280,36 @@ vec3 panelRoundedBox(in vec2 tileUv, in vec2 tilePixel) {
 //
 // Predict: abs() of the ring's distance, minus a thickness. How many edges
 // does the result have, and why?
+//
+// * STEP 1 — abs() MAKES A SHELL
+//
+// abs() flips negative numbers to positive and leaves positive ones alone.
+// Inside the circle the distance was negative, so abs() turns the inside
+// into a mirror image of the outside: positive everywhere, and 0 only on
+// the old edge. The circle stops being a filled disc and becomes a LINE, a
+// shape with no thickness at all.
+//
+//   radius from the middle   0.3    0.5    0.6    0.7    0.9
+//   circleDist              -0.3   -0.1    0.0    0.1    0.3
+//   abs(circleDist)          0.3    0.1    0.0    0.1    0.3
+//   minus 0.1                0.2    0.0   -0.1    0.0    0.2
+//
+// Then "- thickness" is panel 0's "subtract to grow", applied to that line:
+// it grows by 0.1 on BOTH sides. So there are two edges, at radius 0.5 and
+// 0.7, and the inside (the tinted band) is the ring between them, 0.2 wide,
+// centred on the old edge. The rings in paintField now spread outward from
+// both edges: inward toward the middle as well as out.
+//
+// This works on ANY distance, not just a circle: abs(sdBox(...)) - t is a
+// hollow box, a picture frame. Level 2's outline (panel 10) was this same
+// line; there it was painted as ink, here it is the shape itself.
 vec3 panelRingOnion(in vec2 tileUv, in vec2 tilePixel) {
-  return todoPanel(tileUv, tilePixel);
+  vec2  pos        = panelPos(tileUv, tilePixel);
+  float onePixel   = panelOnePixel(tilePixel);
+  float circleDist = sdCircle(pos, 0.6);
+  float thickness  = 0.1;                          // half the ring's width, pos units
+  float dist       = abs(circleDist) - thickness;  // the edge becomes a line, then grows both ways
+  return finishPanel(paintField(dist, onePixel), tileUv, tilePixel);
 }
 
 // * PANEL 2 — SEGMENT AND CAPSULE.
