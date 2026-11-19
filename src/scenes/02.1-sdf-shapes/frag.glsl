@@ -21,7 +21,7 @@
 //
 //        +----------------+----------------+----------------+----------------+
 //        | 0  rounded box | 1  ring and    | 2  segment and | 3  half-plane  |
-//        |                |    onion [1/2] |    capsule     |                |
+//        |                |    onion       |    capsule     |                |
 //        +----------------+----------------+----------------+----------------+
 //        | 4  mirror fold | 5  polygon     | 6  flower      | 7  polar       |
 //        |                |    (polar)     |    (polar)     |    repeat      |
@@ -268,10 +268,10 @@ vec3 panelRoundedBox(in vec2 tileUv, in vec2 tilePixel) {
   return finishPanel(paintField(dist, onePixel), tileUv, tilePixel);
 }
 
-// * PANEL 1 — RING AND ONION.  [in progress]
+// * PANEL 1 — RING AND ONION.
 //
 //   1. [done] a ring: abs() of a circle's distance, minus a thickness
-//   2.        an onion: the same move again, on the ring
+//   2. [done] an onion: the same move again, on the ring
 //
 // The idea: abs(dist) - thickness turns any filled shape into a hollow
 // shell of that thickness, centred on the old edge. (Level 2's outline used
@@ -303,12 +303,48 @@ vec3 panelRoundedBox(in vec2 tileUv, in vec2 tilePixel) {
 // This works on ANY distance, not just a circle: abs(sdBox(...)) - t is a
 // hollow box, a picture frame. Level 2's outline (panel 10) was this same
 // line; there it was painted as ink, here it is the shape itself.
+//
+// * STEP 2 — THE ONION: abs() AGAIN, ON THE RING
+//
+// The ring's distance has two edges, at radius 0.5 and 0.7. abs() turns
+// each of them into a thin line, and "- thickness2" grows each line by 0.03
+// on both sides. So the one thick ring becomes TWO thin rings, centred on
+// the old edges:
+//
+//   thin ring around 0.5    edges at 0.47 and 0.53
+//   thin ring around 0.7    edges at 0.67 and 0.73
+//
+// Count rings, not edges, and the pattern is plain: every abs() doubles them.
+//
+//   abs() applied    0      1      2      3
+//   rings            disc   1      2      4
+//   white edges      1      2      4      8
+//
+// thickness2 has to stay under the GAP between the two edges it is growing
+// around, or neighbours meet. Here the thin rings' centres are 0.2 apart, so
+// at thickness2 = 0.1 they touch in the middle and merge back into one.
+//
+// * THREE RINGS? abs() CANNOT DO IT
+//
+// abs() only ever doubles, so 1, 2, 4, 8 and nothing between. To get an odd
+// count, ADD a ring with a union, level 2's min():
+//
+//   float middleRing = abs(circleDist) - thickness2;   // a thin ring at 0.6
+//   dist = min(dist, middleRing);                      // the onion's 2, plus 1
+//
+// min keeps whichever shape is nearer, so all three show and the field
+// stays a distance. The same works for any count: build each ring from
+// abs(sdCircle(pos, r)) - t at its own radius and min them together.
+// For MANY evenly spaced rings there is a better tool, repeating the radius
+// the way level 2 repeated the grid; panel 7's polar repeat is its cousin.
 vec3 panelRingOnion(in vec2 tileUv, in vec2 tilePixel) {
   vec2  pos        = panelPos(tileUv, tilePixel);
   float onePixel   = panelOnePixel(tilePixel);
   float circleDist = sdCircle(pos, 0.6);
-  float thickness  = 0.1;                          // half the ring's width, pos units
-  float dist       = abs(circleDist) - thickness;  // the edge becomes a line, then grows both ways
+  float thickness  = 0.1;                           // half the ring's width, pos units
+  float ringDist   = abs(circleDist) - thickness;   // step 1: one ring, edges at 0.5 and 0.7
+  float thickness2 = 0.03;                          // half each thin ring's width
+  float dist       = abs(ringDist) - thickness2;    // step 2: each edge becomes a thin ring
   return finishPanel(paintField(dist, onePixel), tileUv, tilePixel);
 }
 
