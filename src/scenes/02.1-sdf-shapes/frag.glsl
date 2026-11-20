@@ -22,7 +22,7 @@
 //        +----------------+----------------+----------------+----------------+
 //        | 0  rounded box | 1  ring and    | 2  segment and | 3  half-plane  |
 //        |                |    onion       |    capsule     |                |
-//        |                |                |    [step 1/3]  |                |
+//        |                |                |    [step 2/3]  |                |
 //        +----------------+----------------+----------------+----------------+
 //        | 4  mirror fold | 5  polygon     | 6  flower      | 7  polar       |
 //        |                |    (polar)     |    (polar)     |    repeat      |
@@ -352,7 +352,7 @@ vec3 panelRingOnion(in vec2 tileUv, in vec2 tilePixel) {
 // * PANEL 2 — SEGMENT AND CAPSULE.  [in progress]
 //
 //   1. [done] the distance to an endless line through a and b
-//   2.        clamp it, so it stops at a and b: a segment
+//   2. [done] clamp it, so it stops at a and b: a segment
 //   3.        subtract a radius: a capsule
 //
 // The idea: the distance to a line SEGMENT from a to b. Find the nearest
@@ -418,16 +418,41 @@ vec3 panelRingOnion(in vec2 tileUv, in vec2 tilePixel) {
 //
 // Step 2 limits h to 0..1 with clamp(), which is what turns the endless
 // line into a segment with round ends.
+//
+// * STEP 2 — clamp() STOPS THE SHADOW AT THE ENDS
+//
+//   shadow = dot(pa, ba) / dot(ba, ba)    where the shadow WOULD land
+//   h      = clamp(shadow, 0.0, 1.0)      where it is allowed to land
+//
+// Between a and b nothing changes: shadow is already 0..1, clamp leaves it
+// alone, and the distance is still "straight up from the line". Past b the
+// shadow wants to keep going, clamp holds it at 1, so ba * h is b itself and
+// dist becomes the distance to the single point b. The same at a with 0.
+//
+// So the white line now stops at a and b, and the rings change shape:
+// straight and parallel beside the segment, HALF CIRCLES round each end,
+// because "everything this far from one point" is a circle. The same reason
+// panel 0's box had round rings outside its corners. Every ring is a
+// stadium (a running-track shape).
+//
+// The pixel from step 1, (1.2, 0.6), half a trip past b:
+//
+//                  shadow   h     nearest point    dist
+//   step 1         1.5      1.5   (1.2, 0.6)       0      on the endless line
+//   step 2         1.5      1.0   b = (0.6, 0.3)   0.67   length(pos - b)
+//
+// It was ON the line before; now the line ends at b, 0.67 away.
 vec3 panelSegment(in vec2 tileUv, in vec2 tilePixel) {
   vec2  pos      = panelPos(tileUv, tilePixel);
   float onePixel = panelOnePixel(tilePixel);
 
-  vec2  a    = vec2(-0.6, -0.3);              // the two points
-  vec2  b    = vec2( 0.6,  0.3);
-  vec2  pa   = pos - a;                       // from a to this pixel
-  vec2  ba   = b - a;                         // from a to b
-  float h    = dot(pa, ba) / dot(ba, ba);     // where the pixel's shadow lands: 0 at a, 1 at b
-  float dist = length(pa - ba * h);           // from the shadow up to the pixel
+  vec2  a      = vec2(-0.6, -0.3);            // the two points
+  vec2  b      = vec2( 0.6,  0.3);
+  vec2  pa     = pos - a;                     // from a to this pixel
+  vec2  ba     = b - a;                       // from a to b
+  float shadow = dot(pa, ba) / dot(ba, ba);   // where the pixel's shadow lands: 0 at a, 1 at b
+  float h      = clamp(shadow, 0.0, 1.0);     // ...but not past either end
+  float dist   = length(pa - ba * h);         // from the nearest point on the segment to the pixel
   return finishPanel(paintField(dist, onePixel), tileUv, tilePixel);
 }
 
