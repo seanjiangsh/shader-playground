@@ -22,6 +22,7 @@
 //        +----------------+----------------+----------------+----------------+
 //        | 0  rounded box | 1  ring and    | 2  segment and | 3  half-plane  |
 //        |                |    onion       |    capsule     |                |
+//        |                |                |    [step 1/3]  |                |
 //        +----------------+----------------+----------------+----------------+
 //        | 4  mirror fold | 5  polygon     | 6  flower      | 7  polar       |
 //        |                |    (polar)     |    (polar)     |    repeat      |
@@ -348,7 +349,11 @@ vec3 panelRingOnion(in vec2 tileUv, in vec2 tilePixel) {
   return finishPanel(paintField(dist, onePixel), tileUv, tilePixel);
 }
 
-// * PANEL 2 — SEGMENT AND CAPSULE.
+// * PANEL 2 — SEGMENT AND CAPSULE.  [in progress]
+//
+//   1. [done] the distance to an endless line through a and b
+//   2.        clamp it, so it stops at a and b: a segment
+//   3.        subtract a radius: a capsule
 //
 // The idea: the distance to a line SEGMENT from a to b. Find the nearest
 // point on it, using dot() to project onto the line and clamp() to stop at
@@ -359,8 +364,71 @@ vec3 panelRingOnion(in vec2 tileUv, in vec2 tilePixel) {
 //
 // Predict: the clamp stops the nearest point at the ends. Without it, what
 // would the shape be?
+//
+// * STEP 1 — THE DISTANCE TO A LINE, ONE PIECE AT A TIME
+//
+// Start with the easy case: a = (0, 0) and b = (1, 0), the x axis. Then
+// pa = pos, ba = (1, 0), and the four lines become:
+//
+//   dot(pa, ba) / dot(ba, ba)  = pos.x / 1        h is just pos.x
+//   ba * h                     = (pos.x, 0)       straight down onto the axis
+//   pa - ba * h                = (0, pos.y)       the gap: straight up
+//   length(...)                = abs(pos.y)       height above the axis
+//
+// The distance to a flat line is how far above or below it you are. The
+// four lines do exactly that, for a line pointing ANY way.
+//
+// dot() is what makes "any way" work. Think of the line as the ground and
+// shine a light straight down onto it: dot(pa, ba) / dot(ba, ba) is where
+// the SHADOW of this pixel lands, as a fraction of the trip from a to b.
+//
+//   h = 0     the shadow is on a
+//   h = 1     the shadow is on b
+//   h = 0.5   halfway between
+//   h > 1     past b;   h < 0   before a
+//
+// ba * h turns that fraction back into a position along the line (measured
+// from a), and pa - ba * h is the arrow from that shadow up to the pixel.
+// Its length is the distance.
+//
+// Worked through for the real a = (-0.6, -0.3), b = (0.6, 0.3) and the
+// pixel at (0, 0.5):
+//
+//   pa = pos - a          = (0.6, 0.8)
+//   ba = b - a            = (1.2, 0.6)
+//   dot(pa, ba)           = 0.6 * 1.2 + 0.8 * 0.6 = 1.2
+//   dot(ba, ba)           = 1.2 * 1.2 + 0.6 * 0.6 = 1.8
+//   h                     = 1.2 / 1.8 = 0.67      two thirds of the way to b
+//   ba * h                = (0.8, 0.4)            so the shadow is at a + that,
+//                                                  (0.2, 0.1), on the line
+//   pa - ba * h           = (-0.2, 0.4)           shadow to pixel
+//   dist = length(...)    = 0.45
+//
+// What it draws, which answers the three predictions:
+//
+//   h at a, at b, past b   0, 1, and above 1: the pixel at b + (b - a) * 0.5,
+//                          (1.2, 0.6), gets h = 1.5
+//   does it stop at a, b   no. Nothing limits h, so the shadow can land
+//                          anywhere on the endless line, and the white line
+//                          runs right across the panel
+//   the inside             there is none. dist is a length, never negative,
+//                          so paintField has nothing to tint: just the
+//                          zero-width line drawn as its edge, and straight
+//                          rings parallel to it on both sides
+//
+// Step 2 limits h to 0..1 with clamp(), which is what turns the endless
+// line into a segment with round ends.
 vec3 panelSegment(in vec2 tileUv, in vec2 tilePixel) {
-  return todoPanel(tileUv, tilePixel);
+  vec2  pos      = panelPos(tileUv, tilePixel);
+  float onePixel = panelOnePixel(tilePixel);
+
+  vec2  a    = vec2(-0.6, -0.3);              // the two points
+  vec2  b    = vec2( 0.6,  0.3);
+  vec2  pa   = pos - a;                       // from a to this pixel
+  vec2  ba   = b - a;                         // from a to b
+  float h    = dot(pa, ba) / dot(ba, ba);     // where the pixel's shadow lands: 0 at a, 1 at b
+  float dist = length(pa - ba * h);           // from the shadow up to the pixel
+  return finishPanel(paintField(dist, onePixel), tileUv, tilePixel);
 }
 
 // * PANEL 3 — HALF-PLANE.
