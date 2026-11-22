@@ -21,7 +21,7 @@
 //
 //        +----------------+----------------+----------------+----------------+
 //        | 0  rounded box | 1  ring and    | 2  segment and | 3  half-plane  |
-//        |                |    onion       |    capsule     |                |
+//        |                |    onion       |    capsule     |    [step 1/3]  |
 //        +----------------+----------------+----------------+----------------+
 //        | 4  mirror fold | 5  polygon     | 6  flower      | 7  polar       |
 //        |                |    (polar)     |    (polar)     |    repeat      |
@@ -486,7 +486,11 @@ vec3 panelSegment(in vec2 tileUv, in vec2 tilePixel) {
   return finishPanel(paintField(dist, onePixel), tileUv, tilePixel);
 }
 
-// * PANEL 3 — HALF-PLANE.
+// * PANEL 3 — HALF-PLANE.  [in progress]
+//
+//   1. [done] a half-plane on its own
+//   2.        cut a circle with it, using max
+//   3.        turn it over time, so the cut sweeps
 //
 // The idea: the simplest SDF there is. dot(pos, normal) - offset is the
 // distance to a straight, endless edge; normal is a length-1 vec2 that
@@ -497,8 +501,49 @@ vec3 panelSegment(in vec2 tileUv, in vec2 tilePixel) {
 //
 // Predict: what happens if normal is NOT length 1, say twice as long?
 // (Look at the contour rings.)
+//
+// * STEP 1 — dot() WITH A LENGTH-1 NORMAL IS A DISTANCE
+//
+// normal is a direction: the way OUT of the shape. dot(pos, normal) is how
+// far pos reaches in that direction, panel 2's shadow again, but with no
+// dividing, because normal has length 1. With normal = (0, 1) it is just
+// pos.y: a flat edge along the x axis, inside below.
+//
+// The edge is where dot(pos, normal) = 0, which is the straight line through
+// the middle at right angles to normal. Positive on the side normal points
+// to (outside), negative on the other (inside, tinted). Every contour ring
+// is a straight line parallel to the edge, 0.1 apart.
+//
+// * WHAT normalize(vec2(1.0, 1.0)) GIVES, AND WHY
+//
+// normalize keeps a vector's direction and makes its length 1, by dividing
+// it by its own length:
+//
+//   length(vec2(1, 1))     = sqrt(1*1 + 1*1) = sqrt(2) = 1.414
+//   vec2(1, 1) / 1.414     = (0.707, 0.707)
+//
+// So the normal is (0.707, 0.707): the same 45-degree direction, up and to
+// the right, but one unit long. The edge is the diagonal through the middle
+// from top-left to bottom-right, the outside is up-right, and the tinted
+// inside is down-left.
+//
+// Why bother? Without it, dot(pos, vec2(1, 1)) is pos.x + pos.y, which is
+// sqrt(2) times too big: a pixel 0.1 from the edge would be told 0.141. The
+// edge stays in the same place (0 times anything is 0), so the fill looks
+// fine, but the contour rings squeeze to 0.071 apart and an outline comes
+// out 1.4 times thinner than asked. Only a length-1 normal gives a TRUE
+// distance. (This is also the answer to the "twice as long" prediction
+// above: everything twice too big, rings twice as close.)
+//
+// offset is left out here, so it is 0 and the edge passes through the
+// middle. "- offset" slides it out along normal, panel 0's subtract to grow.
 vec3 panelHalfPlane(in vec2 tileUv, in vec2 tilePixel) {
-  return todoPanel(tileUv, tilePixel);
+  vec2  pos      = panelPos(tileUv, tilePixel);
+  float onePixel = panelOnePixel(tilePixel);
+
+  vec2  normal   = normalize(vec2(1.0, 1.0));   // (0.707, 0.707): up-right, length 1, pointing OUT
+  float dist     = dot(pos, normal);            // how far along normal; the edge passes through the middle
+  return finishPanel(paintField(dist, onePixel), tileUv, tilePixel);
 }
 
 // ===========================================================================
