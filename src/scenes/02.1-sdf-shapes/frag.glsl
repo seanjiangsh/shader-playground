@@ -22,7 +22,6 @@
 //        +----------------+----------------+----------------+----------------+
 //        | 0  rounded box | 1  ring and    | 2  segment and | 3  half-plane  |
 //        |                |    onion       |    capsule     |                |
-//        |                |                |    [step 2/3]  |                |
 //        +----------------+----------------+----------------+----------------+
 //        | 4  mirror fold | 5  polygon     | 6  flower      | 7  polar       |
 //        |                |    (polar)     |    (polar)     |    repeat      |
@@ -349,11 +348,11 @@ vec3 panelRingOnion(in vec2 tileUv, in vec2 tilePixel) {
   return finishPanel(paintField(dist, onePixel), tileUv, tilePixel);
 }
 
-// * PANEL 2 — SEGMENT AND CAPSULE.  [in progress]
+// * PANEL 2 — SEGMENT AND CAPSULE.
 //
 //   1. [done] the distance to an endless line through a and b
 //   2. [done] clamp it, so it stops at a and b: a segment
-//   3.        subtract a radius: a capsule
+//   3. [done] subtract a radius: a capsule
 //
 // The idea: the distance to a line SEGMENT from a to b. Find the nearest
 // point on it, using dot() to project onto the line and clamp() to stop at
@@ -442,6 +441,36 @@ vec3 panelRingOnion(in vec2 tileUv, in vec2 tilePixel) {
 //   step 2         1.5      1.0   b = (0.6, 0.3)   0.67   length(pos - b)
 //
 // It was ON the line before; now the line ends at b, 0.67 away.
+//
+// * STEP 3 — A CAPSULE: SUBTRACT A RADIUS
+//
+// Panel 0's "subtract to grow" once more. The segment has no thickness;
+// "- radius" moves the edge out to step 2's ring at that distance, which is
+// straight along the sides and a half circle round each end. A pill.
+//
+// The three predictions:
+//
+//   the inside      it appears. dist was a length, never below 0, so
+//                   paintField had nothing to tint. Now it is negative within
+//                   radius of the segment, that band is tinted, and the white
+//                   edge moves out to the outline. The tint IS "where dist is
+//                   negative", so seeing it is seeing a solid shape
+//   tip to tip      1.34 + 2 * 0.15 = 1.64. The segment is sqrt(1.8), about
+//                   1.34, and each round end sticks out one radius past its
+//                   endpoint
+//   vs panel 0      both are exact distances, so glows and outlines behave
+//                   the same on either. They differ in what you describe:
+//
+//                     rounded box     centre, half-sizes, corner radius;
+//                                     always lined up with the axes (tilting
+//                                     needs rotate2d); a pill only at the
+//                                     largest radius
+//                     capsule         two endpoints and a radius; any angle
+//                                     for free, just move a or b; always a
+//                                     pill
+//
+// So a capsule is the shape for anything that goes from one point to
+// another: a stroke, a limb, a clock hand. Move b with iTime and it sweeps.
 vec3 panelSegment(in vec2 tileUv, in vec2 tilePixel) {
   vec2  pos      = panelPos(tileUv, tilePixel);
   float onePixel = panelOnePixel(tilePixel);
@@ -452,7 +481,8 @@ vec3 panelSegment(in vec2 tileUv, in vec2 tilePixel) {
   vec2  ba     = b - a;                       // from a to b
   float shadow = dot(pa, ba) / dot(ba, ba);   // where the pixel's shadow lands: 0 at a, 1 at b
   float h      = clamp(shadow, 0.0, 1.0);     // ...but not past either end
-  float dist   = length(pa - ba * h);         // from the nearest point on the segment to the pixel
+  float radius = 0.15;                        // the capsule's half-thickness, pos units
+  float dist   = length(pa - ba * h) - radius;   // distance to the segment, grown by radius: a capsule
   return finishPanel(paintField(dist, onePixel), tileUv, tilePixel);
 }
 
