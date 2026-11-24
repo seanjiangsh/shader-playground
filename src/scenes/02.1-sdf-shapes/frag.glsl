@@ -21,7 +21,7 @@
 //
 //        +----------------+----------------+----------------+----------------+
 //        | 0  rounded box | 1  ring and    | 2  segment and | 3  half-plane  |
-//        |                |    onion       |    capsule     |    [step 2/3]  |
+//        |                |    onion       |    capsule     |                |
 //        +----------------+----------------+----------------+----------------+
 //        | 4  mirror fold | 5  polygon     | 6  flower      | 7  polar       |
 //        |                |    (polar)     |    (polar)     |    repeat      |
@@ -486,11 +486,11 @@ vec3 panelSegment(in vec2 tileUv, in vec2 tilePixel) {
   return finishPanel(paintField(dist, onePixel), tileUv, tilePixel);
 }
 
-// * PANEL 3 — HALF-PLANE.  [in progress]
+// * PANEL 3 — HALF-PLANE.
 //
 //   1. [done] a half-plane on its own
 //   2. [done] cut a circle with it, using max
-//   3.        turn it over time, so the cut sweeps
+//   3. [done] turn it over time, so the cut sweeps
 //
 // The idea: the simplest SDF there is. dot(pos, normal) - offset is the
 // distance to a straight, endless edge; normal is a length-1 vec2 that
@@ -565,11 +565,35 @@ vec3 panelSegment(in vec2 tileUv, in vec2 tilePixel) {
 //                        off rather than a half
 //
 // Turning normal is how you choose WHERE to cut; offset is how DEEP.
+//
+// * STEP 3 — THE CUT SWEEPS
+//
+//   normal = vec2(cos(iTime), sin(iTime))
+//
+// The same pair as level 2's orbit: a point going round a circle of radius
+// 1, read here as a DIRECTION going round. The plane turns with it, and so
+// does the half disc it leaves.
+//
+// The three predictions:
+//
+//   no normalize   cos and sin each staying in -1..1 is not quite the
+//                  reason: (0.6, 0.6) has both parts in range but length
+//                  0.85. The reason is that cos(t)^2 + sin(t)^2 = 1 for
+//                  EVERY t, so length(vec2(cos t, sin t)) is always exactly
+//                  1. Any point made from cos and sin of one angle is on
+//                  the unit circle, already normalised
+//   direction      anticlockwise: (1, 0) at the start, (0, 1) a quarter
+//                  turn later, right to top with y up, the same as level 2
+//   at iTime = 0   the LEFT half. normal = (1, 0) points right, the right
+//                  side is outside the plane and is cut away
+//
+// So the kept half is always the side opposite normal, and it turns round
+// at one radian per second, a full turn in about 6.3 seconds.
 vec3 panelHalfPlane(in vec2 tileUv, in vec2 tilePixel) {
   vec2  pos        = panelPos(tileUv, tilePixel);
   float onePixel   = panelOnePixel(tilePixel);
 
-  vec2  normal     = normalize(vec2(1.0, 1.0));    // (0.707, 0.707): up-right, length 1, pointing OUT
+  vec2  normal     = vec2(cos(iTime), sin(iTime));  // turns anticlockwise; always length 1, pointing OUT
   float planeDist  = dot(pos, normal);             // how far along normal; the edge passes through the middle
   float circleDist = sdCircle(pos, 0.6);
   float dist       = max(circleDist, planeDist);   // inside only where BOTH are inside: a half disc
