@@ -21,7 +21,7 @@
 //
 //        +----------------+----------------+----------------+----------------+
 //        | 0  rounded box | 1  ring and    | 2  segment and | 3  half-plane  |
-//        |                |    onion       |    capsule     |    [step 1/3]  |
+//        |                |    onion       |    capsule     |    [step 2/3]  |
 //        +----------------+----------------+----------------+----------------+
 //        | 4  mirror fold | 5  polygon     | 6  flower      | 7  polar       |
 //        |                |    (polar)     |    (polar)     |    repeat      |
@@ -489,7 +489,7 @@ vec3 panelSegment(in vec2 tileUv, in vec2 tilePixel) {
 // * PANEL 3 — HALF-PLANE.  [in progress]
 //
 //   1. [done] a half-plane on its own
-//   2.        cut a circle with it, using max
+//   2. [done] cut a circle with it, using max
 //   3.        turn it over time, so the cut sweeps
 //
 // The idea: the simplest SDF there is. dot(pos, normal) - offset is the
@@ -537,12 +537,42 @@ vec3 panelSegment(in vec2 tileUv, in vec2 tilePixel) {
 //
 // offset is left out here, so it is 0 and the edge passes through the
 // middle. "- offset" slides it out along normal, panel 0's subtract to grow.
+//
+// * STEP 2 — CUT A CIRCLE: max() IS "INSIDE BOTH"
+//
+// max(circleDist, planeDist) is level 2's intersection: the result is
+// negative only where BOTH are negative, so what is left is the part of the
+// circle that is also on the half-plane's inside. Because the plane is a
+// true distance, the cut is a clean straight edge, and the field stays a
+// distance (exact inside, a close bound outside near the two corners).
+//
+// The three predictions:
+//
+//   which half is left   DOWN-LEFT, not up-right. The half-plane's inside
+//                        is the negative side, which is the side normal
+//                        points AWAY from. normal points up-right, so up-
+//                        right is outside the plane and gets cut off
+//   max(circleDist,      the other half, up-right. Negating flips which
+//     -planeDist)        side of the plane counts as inside, so the cut
+//                        keeps the opposite piece. That is level 2's
+//                        subtraction, max(a, -b), panels 6 and 7: here it
+//                        reads "circle minus the half-plane"
+//   offset 0.3           bigger than half. "- offset" moves the plane's
+//                        edge 0.3 OUT along normal, so its inside grows and
+//                        less of the circle is cut away. With radius 0.6,
+//                        the cut is halfway out from the middle to the rim,
+//                        and about 80% of the disc stays: a cap is shaved
+//                        off rather than a half
+//
+// Turning normal is how you choose WHERE to cut; offset is how DEEP.
 vec3 panelHalfPlane(in vec2 tileUv, in vec2 tilePixel) {
-  vec2  pos      = panelPos(tileUv, tilePixel);
-  float onePixel = panelOnePixel(tilePixel);
+  vec2  pos        = panelPos(tileUv, tilePixel);
+  float onePixel   = panelOnePixel(tilePixel);
 
-  vec2  normal   = normalize(vec2(1.0, 1.0));   // (0.707, 0.707): up-right, length 1, pointing OUT
-  float dist     = dot(pos, normal);            // how far along normal; the edge passes through the middle
+  vec2  normal     = normalize(vec2(1.0, 1.0));    // (0.707, 0.707): up-right, length 1, pointing OUT
+  float planeDist  = dot(pos, normal);             // how far along normal; the edge passes through the middle
+  float circleDist = sdCircle(pos, 0.6);
+  float dist       = max(circleDist, planeDist);   // inside only where BOTH are inside: a half disc
   return finishPanel(paintField(dist, onePixel), tileUv, tilePixel);
 }
 
