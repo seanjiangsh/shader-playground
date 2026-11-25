@@ -24,7 +24,7 @@
 //        |                |    onion       |    capsule     |                |
 //        +----------------+----------------+----------------+----------------+
 //        | 4  mirror fold | 5  polygon     | 6  flower      | 7  polar       |
-//        |                |    (polar)     |    (polar)     |    repeat      |
+//        |    [step 1/3]  |    (polar)     |    (polar)     |    repeat      |
 //        +----------------+----------------+----------------+----------------+
 //        | 8  triangle    | 9  pie         | 10 heart       | 11 elongate    |
 //        +----------------+----------------+----------------+----------------+
@@ -604,7 +604,11 @@ vec3 panelHalfPlane(in vec2 tileUv, in vec2 tilePixel) {
 // ROW 2 — FOLD SPACE BEFORE MEASURING
 // ===========================================================================
 
-// * PANEL 4 — MIRROR FOLD.
+// * PANEL 4 — MIRROR FOLD.  [in progress]
+//
+//   1. [done] fold x: one circle becomes two
+//   2.        fold y as well: two become four
+//   3.        a shape that crosses the fold line
 //
 // The idea: pos.x = abs(pos.x) folds the left half of the panel onto the
 // right. Draw ONE shape on the right and you get its mirror image on the
@@ -615,8 +619,32 @@ vec3 panelHalfPlane(in vec2 tileUv, in vec2 tilePixel) {
 //
 // Predict: a circle placed exactly ON the fold line (x = 0). What does the
 // fold do to it?
+//
+// * STEP 1 — FOLD x: abs() IS A MIRROR
+//
+// p.x = abs(p.x) turns x = -0.5 into 0.5. So a pixel on the left asks
+// EXACTLY the same question as its mirror pixel on the right, and gets the
+// same answer. Draw one circle at (0.5, 0.2) and the left half of the panel
+// shows it again at (-0.5, 0.2), a mirror image, without drawing it twice.
+//
+// The fold changes the QUESTION, not the shape: sdCircle still only knows
+// one circle. Every pixel is folded into the right half before it asks.
+//
+// The rings, and the crease along x = 0: near the middle, a pixel is the
+// same distance from both circles, and the rings from the two sides meet
+// in sharp points down the centre line. That is not a fault. It is exactly
+// what level 2's union, min() of two separate circles, would draw: the
+// fold IS a union of the shape and its mirror image, done for the price of
+// one. It stays a true distance as long as the shape does not cross the
+// fold line; step 3 shows what happens when it does.
 vec3 panelMirrorFold(in vec2 tileUv, in vec2 tilePixel) {
-  return todoPanel(tileUv, tilePixel);
+  vec2  pos      = panelPos(tileUv, tilePixel);
+  float onePixel = panelOnePixel(tilePixel);
+
+  vec2  p        = pos;
+        p.x      = abs(p.x);                           // FOLD: the left half now asks the right half's question
+  float dist     = sdCircle(p - vec2(0.5, 0.2), 0.25); // one circle, up and to the right
+  return finishPanel(paintField(dist, onePixel), tileUv, tilePixel);
 }
 
 // * PANEL 5 — REGULAR POLYGON, THE POLAR WAY (Book of Shaders chapter 7).
