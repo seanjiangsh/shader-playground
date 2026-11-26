@@ -24,7 +24,7 @@
 //        |                |    onion       |    capsule     |                |
 //        +----------------+----------------+----------------+----------------+
 //        | 4  mirror fold | 5  polygon     | 6  flower      | 7  polar       |
-//        |    [step 1/3]  |    (polar)     |    (polar)     |    repeat      |
+//        |    [step 2/3]  |    (polar)     |    (polar)     |    repeat      |
 //        +----------------+----------------+----------------+----------------+
 //        | 8  triangle    | 9  pie         | 10 heart       | 11 elongate    |
 //        +----------------+----------------+----------------+----------------+
@@ -607,7 +607,7 @@ vec3 panelHalfPlane(in vec2 tileUv, in vec2 tilePixel) {
 // * PANEL 4 — MIRROR FOLD.  [in progress]
 //
 //   1. [done] fold x: one circle becomes two
-//   2.        fold y as well: two become four
+//   2. [done] fold y as well: two become four
 //   3.        a shape that crosses the fold line
 //
 // The idea: pos.x = abs(pos.x) folds the left half of the panel onto the
@@ -637,12 +637,37 @@ vec3 panelHalfPlane(in vec2 tileUv, in vec2 tilePixel) {
 // fold IS a union of the shape and its mirror image, done for the price of
 // one. It stays a true distance as long as the shape does not cross the
 // fold line; step 3 shows what happens when it does.
+//
+// * STEP 2 — FOLD y TOO: ONE QUARTER DOES ALL THE WORK
+//
+// p.y = abs(p.y) mirrors top and bottom the same way. After both folds every
+// pixel, wherever it is, asks its question in the TOP-RIGHT quarter, so the
+// one circle at (0.5, 0.2) shows four times:
+//
+//     (-0.5,  0.2)     ( 0.5,  0.2)    <- the one actually drawn
+//     (-0.5, -0.2)     ( 0.5, -0.2)
+//
+// A word on naming, since it trips everyone up: abs(p.x) flips left and
+// right, which is a mirror ACROSS the y axis (the vertical line x = 0);
+// abs(p.y) flips top and bottom, a mirror across the x axis. The axis named
+// is the one that stays put.
+//
+// The two lines are the same as one, p = abs(p), because abs works on each
+// part of a vec2 separately.
+//
+// That is exactly why sdBox starts with abs(pos). A box centred on the
+// middle is symmetric both ways, so all four corners are the same problem.
+// The fold sends every pixel to the top-right quarter, and the rest of
+// sdBox only ever works out ONE corner and two faces. Folding first turns
+// four cases into one; it is the first trick to reach for whenever a shape
+// is symmetric.
 vec3 panelMirrorFold(in vec2 tileUv, in vec2 tilePixel) {
   vec2  pos      = panelPos(tileUv, tilePixel);
   float onePixel = panelOnePixel(tilePixel);
 
   vec2  p        = pos;
         p.x      = abs(p.x);                           // FOLD: the left half now asks the right half's question
+        p.y      = abs(p.y);                           // FOLD again: the bottom half asks the top half's
   float dist     = sdCircle(p - vec2(0.5, 0.2), 0.25); // one circle, up and to the right
   return finishPanel(paintField(dist, onePixel), tileUv, tilePixel);
 }
