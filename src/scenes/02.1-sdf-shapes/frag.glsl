@@ -24,7 +24,7 @@
 //        |                |    onion       |    capsule     |                |
 //        +----------------+----------------+----------------+----------------+
 //        | 4  mirror fold | 5  polygon     | 6  flower      | 7  polar       |
-//        |    [step 2/3]  |    (polar)     |    (polar)     |    repeat      |
+//        |                |    (polar)     |    (polar)     |    repeat      |
 //        +----------------+----------------+----------------+----------------+
 //        | 8  triangle    | 9  pie         | 10 heart       | 11 elongate    |
 //        +----------------+----------------+----------------+----------------+
@@ -604,11 +604,11 @@ vec3 panelHalfPlane(in vec2 tileUv, in vec2 tilePixel) {
 // ROW 2 — FOLD SPACE BEFORE MEASURING
 // ===========================================================================
 
-// * PANEL 4 — MIRROR FOLD.  [in progress]
+// * PANEL 4 — MIRROR FOLD.
 //
 //   1. [done] fold x: one circle becomes two
 //   2. [done] fold y as well: two become four
-//   3.        a shape that crosses the fold line
+//   3. [done] a shape that crosses the fold line
 //
 // The idea: pos.x = abs(pos.x) folds the left half of the panel onto the
 // right. Draw ONE shape on the right and you get its mirror image on the
@@ -661,6 +661,36 @@ vec3 panelHalfPlane(in vec2 tileUv, in vec2 tilePixel) {
 // sdBox only ever works out ONE corner and two faces. Folding first turns
 // four cases into one; it is the first trick to reach for whenever a shape
 // is symmetric.
+//
+// * STEP 3 — WHEN THE SHAPE CROSSES THE FOLD
+//
+// a. Centred ON the fold, at (0.0, 0.2). The fold shows the right half of
+//    the circle on both sides, and since a circle centred on x = 0 is its
+//    own mirror image, the result looks like ONE circle, as if the x fold
+//    were not there. (The y fold still makes a second one at (0.0, -0.2).)
+//    That answers this panel's first question: a shape that is already
+//    symmetric across the fold line gets nothing new from it.
+//
+// b. Overlapping it, at (0.15, 0.2), radius 0.25. The circle reaches 0.1
+//    past x = 0, into its own mirror image, and the two merge into one blob
+//    with a pinched waist. The y fold does the same top and bottom (0.2 is
+//    less than the radius 0.25), so all four copies join: a butterfly.
+//
+// And yes, a crease INSIDE, along x = 0 and y = 0. Every pixel only ever
+// measures to the ONE copy in its own quarter, and the answer switches to
+// the next copy right at the fold, so the rings kink there instead of
+// running smoothly across.
+//
+// That is the same as level 2's min() union of overlapping shapes, and it
+// has the same catch. OUTSIDE, the distance is still exact. INSIDE, where
+// the copies overlap, it is only a bound: the real distance to the
+// butterfly's edge can be larger than what one copy reports, because that
+// copy's edge is buried inside the other copy. Fine for the fill and for an
+// outer glow; it would matter only for something that reads the inside,
+// like an inner outline.
+//
+// So the rule for a clean fold: keep the shape on its own side of the
+// line, or accept the crease where it crosses.
 vec3 panelMirrorFold(in vec2 tileUv, in vec2 tilePixel) {
   vec2  pos      = panelPos(tileUv, tilePixel);
   float onePixel = panelOnePixel(tilePixel);
@@ -668,7 +698,7 @@ vec3 panelMirrorFold(in vec2 tileUv, in vec2 tilePixel) {
   vec2  p        = pos;
         p.x      = abs(p.x);                           // FOLD: the left half now asks the right half's question
         p.y      = abs(p.y);                           // FOLD again: the bottom half asks the top half's
-  float dist     = sdCircle(p - vec2(0.5, 0.2), 0.25); // one circle, up and to the right
+  float dist     = sdCircle(p - vec2(0.15, 0.2), 0.25); // one circle, reaching 0.1 past the fold: a butterfly
   return finishPanel(paintField(dist, onePixel), tileUv, tilePixel);
 }
 
