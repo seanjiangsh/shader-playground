@@ -25,6 +25,7 @@
 //        +----------------+----------------+----------------+----------------+
 //        | 4  mirror fold | 5  polygon     | 6  flower      | 7  polar       |
 //        |                |    (polar)     |    (polar)     |    repeat      |
+//        |                |    [step 1/3]  |                |                |
 //        +----------------+----------------+----------------+----------------+
 //        | 8  triangle    | 9  pie         | 10 heart       | 11 elongate    |
 //        +----------------+----------------+----------------+----------------+
@@ -702,7 +703,11 @@ vec3 panelMirrorFold(in vec2 tileUv, in vec2 tilePixel) {
   return finishPanel(paintField(dist, onePixel), tileUv, tilePixel);
 }
 
-// * PANEL 5 — REGULAR POLYGON, THE POLAR WAY (Book of Shaders chapter 7).
+// * PANEL 5 — REGULAR POLYGON, THE POLAR WAY (Book of Shaders chapter 7).  [in progress]
+//
+//   1. [done] split the panel into N wedges, shown as greys
+//   2.        measure against each wedge's flat edge: the polygon
+//   3.        try different N, and see where it is not a true distance
 //
 // The idea: turn pos into an angle and a radius (atan and length, as in
 // level 1.2's colour wheel). Split the full turn into N equal slices, find
@@ -714,8 +719,51 @@ vec3 panelMirrorFold(in vec2 tileUv, in vec2 tilePixel) {
 // that it is only close to a distance there.
 //
 // Predict: N = 3, 4, 6, then 50. What does 50 look like?
+//
+// * STEP 1 — WHICH WEDGE AM I IN
+//
+// The same move as level 2's cellId, but counting slices of a turn instead
+// of grid cells:
+//
+//   angle    = atan(...)                    which direction this pixel is in
+//   slice    = TWO_PI / N                   one wedge's angle: 72 degrees at N = 5
+//   sliceId  = floor(angle / slice + 0.5)   which wedge, counted from the 0 direction
+//   mod(sliceId, N)                         0 .. N-1, folding the negative ids
+//
+// Two things in the code to notice.
+//
+// atan(pos.y, pos.x), y FIRST, the same as level 1.2's colour wheel. The
+// order of the two arguments picks where 0 is and which way angles grow:
+//
+//   atan(y, x)   0 points RIGHT, angles grow ANTICLOCKWISE (maths convention,
+//                                                           used here)
+//   atan(x, y)   0 points UP,    angles grow CLOCKWISE    (Book of Shaders)
+//
+// So wedge 0 sits across the RIGHT direction, and for the polygon that means
+// a flat edge on the right side. (A first try used atan(x, y), which put the
+// flat edge on top instead; both are valid.)
+//
+// What + 0.5 does: without it, floor(angle / slice) puts a wedge BORDER
+// exactly on the 0 direction, with wedges running from there. With it, the
+// borders move by half a wedge (36 degrees at N = 5), so wedge 0 is CENTRED
+// on the 0 direction: 36 degrees either side of straight right. The same "+ 0.5
+// picks the nearest centre" as cellId. It matters in step 2: each wedge's
+// flat edge is measured from the wedge's centre line, so the centre must be
+// where you want a flat side.
+//
+// (Half a wedge one way and half a wedge the other give the same picture,
+// which is why it can look like a small turn in either direction.)
+//
+// No seam where atan jumps from PI to -PI: at those two angles sliceId comes
+// out N apart, and mod(..., N) folds them to the same wedge.
 vec3 panelPolygon(in vec2 tileUv, in vec2 tilePixel) {
-  return todoPanel(tileUv, tilePixel);
+  vec2  pos      = panelPos(tileUv, tilePixel);
+  float angle    = atan(pos.y, pos.x);             // direction: 0 = right, growing anticlockwise
+  float N        = 5.0;                            // number of sides
+  float slice    = TWO_PI / N;                     // one wedge's angle
+  float sliceId  = floor(angle / slice + 0.5);     // WHICH wedge: 0 is centred on straight right
+  vec3  color    = vec3(mod(sliceId, N) / N);      // a different grey per wedge
+  return finishPanel(color, tileUv, tilePixel);
 }
 
 // * PANEL 6 — FLOWER, RADIUS AS A FUNCTION OF ANGLE.
