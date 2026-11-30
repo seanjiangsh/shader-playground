@@ -25,7 +25,6 @@
 //        +----------------+----------------+----------------+----------------+
 //        | 4  mirror fold | 5  polygon     | 6  flower      | 7  polar       |
 //        |                |    (polar)     |    (polar)     |    repeat      |
-//        |                |    [step 2/3]  |                |                |
 //        +----------------+----------------+----------------+----------------+
 //        | 8  triangle    | 9  pie         | 10 heart       | 11 elongate    |
 //        +----------------+----------------+----------------+----------------+
@@ -703,11 +702,11 @@ vec3 panelMirrorFold(in vec2 tileUv, in vec2 tilePixel) {
   return finishPanel(paintField(dist, onePixel), tileUv, tilePixel);
 }
 
-// * PANEL 5 — REGULAR POLYGON, THE POLAR WAY (Book of Shaders chapter 7).  [in progress]
+// * PANEL 5 — REGULAR POLYGON, THE POLAR WAY (Book of Shaders chapter 7).
 //
 //   1. [done] split the panel into N wedges, shown as greys
 //   2. [done] measure against each wedge's flat edge: the polygon
-//   3.        try different N, and see where it is not a true distance
+//   3. [done] try different N, and see where it is not a true distance
 //
 // The idea: turn pos into an angle and a radius (atan and length, as in
 // level 1.2's colour wheel). Split the full turn into N equal slices, find
@@ -804,6 +803,40 @@ vec3 panelMirrorFold(in vec2 tileUv, in vec2 tilePixel) {
 //                                         half a wedge
 //
 // Either is a correct polygon; they just differ in which way it faces.
+//
+// (The numbers in step 2 are for N = 5: a 72-degree wedge, 36 to a corner.
+// In general a wedge is 360 / N degrees and a corner is half that.)
+//
+// * STEP 3 — DIFFERENT N, AND WHERE IT IS NOT A TRUE DISTANCE
+//
+// N = 50 looks like a circle, and its diameter is 1.0, the height of the
+// size-0.5 box: size is the distance to each flat edge, and with 50 tiny
+// edges the corners are only 0.5 / cos(3.6 degrees) = 0.501 out. A polygon
+// with many sides IS a circle of radius size, to the eye.
+//
+// The square check: at N = 4, with size 0.5, the polygon and
+// sdBox(pos, vec2(0.5)) fill exactly the same square, but sdBox's rings are
+// ROUND outside the corners and the polygon's are pointed. Same shape,
+// different field. sdBox is exact everywhere; the polygon is exact inside
+// and along the faces, and too SMALL outside the corners.
+//
+// How much too small, straight out from a corner: the pixel's own wedge
+// measures it at an angle of half a wedge, so it reports only cos(180 / N
+// degrees) of the true distance:
+//
+//   N              3      4      5      6      50
+//   reported       0.50   0.71   0.81   0.87   0.998   of the true distance
+//
+// So FEWER sides means sharper corners and more pointed rings: a triangle's
+// field is off by half right past its corners, a 50-gon by almost nothing.
+// Panel 8's exact triangle fixes this for N = 3.
+//
+// Which glow would look right round the corners: sdBox's. glowFrom reads the
+// distance outside the shape, and where the polygon reports too small a
+// number the glow thinks the edge is nearer than it is and stays brighter
+// for longer: the glow grows SPIKES out of each corner instead of rounding
+// off. For a fill (coverage only reads the field right at the edge) the two
+// are identical.
 vec3 panelPolygon(in vec2 tileUv, in vec2 tilePixel) {
   vec2  pos      = panelPos(tileUv, tilePixel);
   float onePixel = panelOnePixel(tilePixel);
@@ -815,6 +848,7 @@ vec3 panelPolygon(in vec2 tileUv, in vec2 tilePixel) {
   vec2  normal      = vec2(cos(centerAngle), sin(centerAngle));  // that direction, length 1 (panel 3)
   float size        = 0.5;                                       // middle to each flat edge
   float dist        = dot(pos, normal) - size;                   // panel 3's half-plane, one per wedge
+  // float dist     = sdBox(pos, vec2(0.5));   // step 3's check: at N = 4, the same square, exact
   return finishPanel(paintField(dist, onePixel), tileUv, tilePixel);
 }
 
