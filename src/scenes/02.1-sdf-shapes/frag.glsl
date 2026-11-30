@@ -25,7 +25,7 @@
 //        +----------------+----------------+----------------+----------------+
 //        | 4  mirror fold | 5  polygon     | 6  flower      | 7  polar       |
 //        |                |    (polar)     |    (polar)     |    repeat      |
-//        |                |    [step 1/3]  |                |                |
+//        |                |    [step 2/3]  |                |                |
 //        +----------------+----------------+----------------+----------------+
 //        | 8  triangle    | 9  pie         | 10 heart       | 11 elongate    |
 //        +----------------+----------------+----------------+----------------+
@@ -706,7 +706,7 @@ vec3 panelMirrorFold(in vec2 tileUv, in vec2 tilePixel) {
 // * PANEL 5 — REGULAR POLYGON, THE POLAR WAY (Book of Shaders chapter 7).  [in progress]
 //
 //   1. [done] split the panel into N wedges, shown as greys
-//   2.        measure against each wedge's flat edge: the polygon
+//   2. [done] measure against each wedge's flat edge: the polygon
 //   3.        try different N, and see where it is not a true distance
 //
 // The idea: turn pos into an angle and a radius (atan and length, as in
@@ -756,14 +756,66 @@ vec3 panelMirrorFold(in vec2 tileUv, in vec2 tilePixel) {
 //
 // No seam where atan jumps from PI to -PI: at those two angles sliceId comes
 // out N apart, and mod(..., N) folds them to the same wedge.
+//
+// * STEP 2 — EVERY WEDGE IS PANEL 3'S HALF-PLANE
+//
+// Each wedge gets a normal pointing along its own centre line, and the
+// pixel measures against that wedge's flat edge with panel 3's formula:
+//
+//   centerAngle = sliceId * slice                          the middle of this wedge
+//   normal      = vec2(cos(centerAngle), sin(centerAngle))  length 1, pointing out
+//   dist        = dot(pos, normal) - size                  one half-plane per wedge
+//
+// N half-planes, each used only inside its own wedge, make the polygon.
+// (The Book of Shaders writes the same thing as cos(angle - centerAngle) *
+// length(pos): the same dot product, in polar form.) mod is not needed any
+// more, because cos and sin do not care whether sliceId is negative.
+//
+// The predictions:
+//
+//   size = 0.5   the distance from the middle to each FLAT EDGE (the
+//                apothem). The corners are further: half a wedge, 36
+//                degrees, off the normal, so 0.5 / cos(36 degrees) = 0.62
+//   the rings    POINTED outside the corners. A pixel past a corner still
+//                only measures to its own wedge's straight edge, so the
+//                rings are straight lines that meet at a point where two
+//                wedges meet. The true nearest point there is the corner,
+//                which would give round rings, like panel 0's box. So
+//                outside the corners this is a little SHORT of the real
+//                distance: fine for a fill, slightly off for a wide glow
+//
+// * WHY THE SHAPE BREAKS WITHOUT + 0.5
+//
+// The normal must point along the middle of the SAME wedge the pixel is in.
+// Without + 0.5, floor(angle / slice) makes wedge k run from k * slice to
+// (k + 1) * slice, so k * slice is that wedge's starting BORDER, not its
+// middle. Each wedge then measures against an edge whose normal points
+// along its border. Near the far side of the wedge the pixel is almost a
+// whole wedge (72 degrees) off the normal; dot() there is only cos(72) =
+// 0.31 of the length, so the edge is pushed out to 0.5 / 0.31 = 1.6 away.
+// The edges no longer meet and the shape turns into a pinwheel of spikes.
+//
+// Two ways to keep the shape, both line the normal up with the wedge again:
+//
+//   floor(angle / slice + 0.5) * slice    wedges centred on 0: a flat edge
+//                                         on the right (what the code does)
+//   (floor(angle / slice) + 0.5) * slice  wedges starting at 0: a CORNER on
+//                                         the right, the polygon turned by
+//                                         half a wedge
+//
+// Either is a correct polygon; they just differ in which way it faces.
 vec3 panelPolygon(in vec2 tileUv, in vec2 tilePixel) {
   vec2  pos      = panelPos(tileUv, tilePixel);
+  float onePixel = panelOnePixel(tilePixel);
   float angle    = atan(pos.y, pos.x);             // direction: 0 = right, growing anticlockwise
   float N        = 5.0;                            // number of sides
   float slice    = TWO_PI / N;                     // one wedge's angle
   float sliceId  = floor(angle / slice + 0.5);     // WHICH wedge: 0 is centred on straight right
-  vec3  color    = vec3(mod(sliceId, N) / N);      // a different grey per wedge
-  return finishPanel(color, tileUv, tilePixel);
+  float centerAngle = sliceId * slice;                           // the middle of this pixel's wedge
+  vec2  normal      = vec2(cos(centerAngle), sin(centerAngle));  // that direction, length 1 (panel 3)
+  float size        = 0.5;                                       // middle to each flat edge
+  float dist        = dot(pos, normal) - size;                   // panel 3's half-plane, one per wedge
+  return finishPanel(paintField(dist, onePixel), tileUv, tilePixel);
 }
 
 // * PANEL 6 — FLOWER, RADIUS AS A FUNCTION OF ANGLE.
